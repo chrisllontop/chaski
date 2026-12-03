@@ -31,6 +31,16 @@ in the same change.
 - `.agents/copy.md`: any user-facing text in the dashboard: labels, errors, empty states,
   confirmations.
 - `.agents/git.md`: a commit message or a pull request.
+- `.agents/workflow.md`: the facts the workflow skills read: the phase, the Designs project and its
+  files and ids, proposals and their approval, the gate, PR labels, release, running the dashboard
+  locally, and the areas where agent work takes the strong tier.
+
+## Design work in Rhn Platform
+
+Design work follows the workflow skills: `design-proposal` for any UI change, `design-system` while
+drawing or implementing, `design-audit` before reporting a design done, and the guide the Designs
+MCP serves (`get_guide({ topic: "paper-mcp-instructions" })`) for its tools. The Designs project,
+its files and ids, proposals and the languages are in `.agents/workflow.md`.
 
 ## Run it
 
