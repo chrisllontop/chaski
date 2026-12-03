@@ -11,6 +11,17 @@ import type { EmailOverrides } from '../notification.service';
 import { TemplateService } from '../template.service';
 import type { AdapterContext, AdapterResult } from './types';
 
+// A reply's References names its parent (RFC 5322), and Gmail threads on References, so an
+// inReplyTo alone fills it. Both are on Email Service's header allowlist; it refuses empty values.
+const threadingHeaders = ({ inReplyTo, references }: EmailOverrides) => {
+  const chain = references ?? (inReplyTo ? [inReplyTo] : []);
+  if (chain.length === 0) return undefined;
+  return {
+    ...(inReplyTo ? { 'In-Reply-To': inReplyTo } : {}),
+    References: chain.join(' '),
+  };
+};
+
 export class EmailAdapter extends BaseService {
   protected static override name = 'email';
 
@@ -59,6 +70,7 @@ export class EmailAdapter extends BaseService {
       html,
       text,
       attachments: attachments.length > 0 ? attachments : undefined,
+      headers: threadingHeaders(overrides),
     });
     // A sent email can't be replayed, so nothing reads its attachments again.
     await AttachmentService.discard(stored, { deliveryId: ctx.delivery.id, channel: 'email' });

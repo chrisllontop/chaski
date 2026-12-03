@@ -170,7 +170,7 @@ const result = await env.CHASKI.send({
 | `payload` | The values the template renders with. |
 | `channels` | Narrows the send to some of the template’s channels, such as `['email']`. A channel that isn’t on fails the send. |
 | `transactional` | `true` sends whatever the contact’s preferences say: receipts, password resets, security alerts. |
-| `email` | `from` (this send’s sender address, in place of the one on the **Channels** page: on a domain onboarded to Email Service, which `CHASKI_EMAIL` allows; without a `fromName`, the page’s sender name goes with it), `fromName`, `replyTo`, and up to 10 `attachments` (`filename`, `contentType`, and base64 `content` or a `url`); attachments need `CHASKI_ATTACHMENTS`. Chaski deletes them once the email goes out or its schedule is cancelled; a failed or dead delivery keeps them for a replay, so suggest an R2 lifecycle rule on `att/` that outlasts the farthest schedule with attachments. |
+| `email` | `from` (this send’s sender address, in place of the one on the **Channels** page: on a domain onboarded to Email Service, which `CHASKI_EMAIL` allows; without a `fromName`, the page’s sender name goes with it), `fromName`, `replyTo`, `inReplyTo` and `references` (other emails’ Message-IDs, to thread this one; see below), and up to 10 `attachments` (`filename`, `contentType`, and base64 `content` or a `url`); attachments need `CHASKI_ATTACHMENTS`. Chaski deletes them once the email goes out or its schedule is cancelled; a failed or dead delivery keeps them for a replay, so suggest an R2 lifecycle rule on `att/` that outlasts the farthest schedule with attachments. |
 | `push` | `silent: true` shows the push’s alert without a sound on Apple devices, on Windows and in browsers; on Android the app’s notification channel decides the sound. `collapseId` (up to 64 printable ASCII characters) replaces a push already shown with the same id, and becomes the push’s `tag`. |
 | `locale` | The language of this send alone, ahead of `recipient.locale`, and never saved to the contact: a receipt in the language of the checkout, say. |
 | `data` | Up to 20 string values for the app’s clients, such as its own event id: the feed item (`data`) and every push carry them as they came. Keys are letters, digits and `_`; `aps`, `href`, `tag`, `from`, `message_type`, `collapse_key` and keys starting with `google` or `gcm` are refused. |
@@ -202,6 +202,28 @@ delivery is recorded and shows in the dashboard as usual; a failed one isn’t r
 background, and a paused one waits there as held. With an `idempotencyKey`, a second request tries
 a failed or held email again and returns one that went out as it was. Everything else (receipts,
 digests, reminders) stays on the queue, which retries with backoff.
+
+### Threading emails
+
+Email Service sets every email’s own Message-ID and refuses one from the sender, so a flow that
+sets `Message-ID` today can’t keep it. Emails thread by the IDs they name instead:
+`email.inReplyTo` (one Message-ID) and `email.references` (one or more, oldest first), each
+written `<id@domain>`; `inReplyTo` alone also fills References. To keep the emails of one thread
+together (a confirmation to the person and the copy sent to support, whose reply should land in
+the person’s conversation), give them the same subject and the same root ID, made up on the
+app’s domain once per thread:
+
+```ts
+const thread = `<feedback-${feedback.id}@yourdomain.com>`;
+await env.CHASKI.send({ ...toPerson, email: { references: [thread] } });
+await env.CHASKI.send({
+  ...toSupport,
+  email: { replyTo: user.email, inReplyTo: thread, references: [thread] },
+});
+```
+
+Gmail threads same-subject emails whose References share an ID, Apple Mail and Thunderbird any
+emails that share one, and Outlook groups by subject. Retries and schedules keep the headers.
 
 ## Schedule
 

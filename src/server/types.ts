@@ -28,6 +28,8 @@ export interface SendEmailBinding {
     html: string;
     text?: string;
     attachments?: EmailAttachment[];
+    // Only headers on Email Service's allowlist; any other refuses the whole email.
+    headers?: Record<string, string>;
   }): Promise<{ messageId: string }>;
 }
 

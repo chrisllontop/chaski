@@ -164,6 +164,8 @@ the two Workers has a `compatibility_date` before `2026-04-21`.
 | `channels not configured: <channels>` | The send’s `channels` names a channel without settings on **Channels** in this environment. |
 | `scheduledAt must be ISO 8601 with an explicit offset (Z or ±hh:mm)` | Add the offset: `2026-11-01T09:00:00-05:00` or `…Z`. |
 | `scheduledAt is in the past` | The time passed more than five minutes ago. |
+| `email.inReplyTo: a Message-ID is <id@domain>, angle brackets included, with no spaces` (or `email.references.<n>: …`) | Wrap the ID in `<` `>`, as the `Message-ID` header writes it; a line break or a space in it is refused too. |
+| `email.references: references takes up to 2048 characters, the spaces between them included` | Email Service’s limit on one header: keep the thread’s root and the latest IDs, and drop the ones in between. |
 | `an inline send delivers one email: it needs transactional: true and channels: ['email']` | Add both, or drop `inline`. |
 | `the inline email would be skipped: <reason>` | The send recorded nothing; `missing_email` means the `recipient` has no `email`, `no_template` that the template has no enabled email content. |
 | `channel_paused`: `the email channel is paused: delivery <id> is held until someone sends or discards it in the dashboard` | Someone paused email under **Channels**. The email waits under **Deliveries**, **Held**; resuming the channel and sending it, or the same send with its `idempotencyKey` once email runs again, lets it go out. |

@@ -28,10 +28,34 @@ export const attachmentInputSchema = z
   });
 export type AttachmentInput = z.infer<typeof attachmentInputSchema>;
 
+// RFC 5322's msg-id without its obsolete forms: `<dot-atom@dot-atom>`, or a bracketed domain
+// literal on the right. Whitespace fits nowhere in it, so no CR or LF can reach a header.
+const DOT_ATOM = "[\\w!#$%&'*+/=?^`{|}~-]+(?:\\.[\\w!#$%&'*+/=?^`{|}~-]+)*";
+const MESSAGE_ID_REGEX = new RegExp(
+  `^<${DOT_ATOM}@(?:${DOT_ATOM}|\\[[\\x21-\\x5a\\x5e-\\x7e]+\\])>$`,
+);
+// Email Service refuses a header value over 2048 bytes; a Message-ID is ASCII, so bytes are
+// characters.
+const MAX_HEADER_LENGTH = 2048;
+
+const messageIdSchema = z.string().max(MAX_HEADER_LENGTH).regex(MESSAGE_ID_REGEX, {
+  message: 'a Message-ID is <id@domain>, angle brackets included, with no spaces',
+});
+
+// Email Service gives every email a Message-ID of its own and refuses one from the sender, so a
+// send threads by naming other emails' Message-IDs, never by choosing its own.
 export const emailOptionsSchema = z.object({
   from: z.string().email().optional(),
   fromName: z.string().max(256).optional(),
   replyTo: z.string().email().optional(),
+  inReplyTo: messageIdSchema.optional(),
+  references: z
+    .array(messageIdSchema)
+    .min(1)
+    .refine((ids) => ids.join(' ').length <= MAX_HEADER_LENGTH, {
+      message: `references takes up to ${MAX_HEADER_LENGTH} characters, the spaces between them included`,
+    })
+    .optional(),
   attachments: z.array(attachmentInputSchema).max(10).optional(),
 });
 export type EmailOptions = z.infer<typeof emailOptionsSchema>;

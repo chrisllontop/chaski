@@ -1,6 +1,8 @@
+import { exports } from 'cloudflare:workers';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getClient } from '../src/server/db';
 import { NotificationService } from '../src/server/services/notification.service';
+import { ScheduleService } from '../src/server/services/schedule.service';
 import { api, processDeliveries, recipient, seedTemplate, stubEmail, useConfig } from './helpers';
 
 const findEmailDelivery = (notificationId: string) =>
@@ -204,5 +206,127 @@ describe('email channel', () => {
       errorCode: 'internal_server_error',
       attempts: 1,
     });
+  });
+});
+
+describe('email threading', () => {
+  // A thread root the app makes up on its own domain, and a Message-ID as another server writes it.
+  const ROOT = '<feedback-42@host.test>';
+  const ANSWERED = '<CAF+x=y_1.Z@mail.example.com>';
+
+  it('threads the email under the Message-IDs a send names, through the service binding', async () => {
+    await seedTemplate('payment_received', 'email');
+    await seedTemplate('payment_received', 'in_app');
+    const sent = stubEmail();
+
+    const { notificationId } = await exports.ChaskiEntrypoint.send({
+      type: 'payment_received',
+      recipient: recipient(),
+      payload: { amount: 1500 },
+      email: { inReplyTo: ROOT, references: [ROOT, ANSWERED] },
+    });
+    await processDeliveries(notificationId);
+
+    expect(sent).toEqual([
+      expect.objectContaining({
+        headers: { 'In-Reply-To': ROOT, References: `${ROOT} ${ANSWERED}` },
+      }),
+    ]);
+    const inApp = await getClient().deliveries.findFirst({
+      where: { notificationId, channel: 'in_app' },
+    });
+    expect(inApp).toMatchObject({ status: 'sent' });
+  });
+
+  it('fills References from inReplyTo, and leaves both out when a send names neither', async () => {
+    await seedTemplate('payment_received', 'email');
+    const sent = stubEmail();
+
+    await sendPayment({ email: { inReplyTo: ROOT } });
+    await sendPayment({ email: { references: [ROOT, ANSWERED] } });
+    await sendPayment({ email: { replyTo: 'billing@host.test' } });
+
+    expect(sent.map((email) => email.headers)).toEqual([
+      { 'In-Reply-To': ROOT, References: ROOT },
+      { References: `${ROOT} ${ANSWERED}` },
+      undefined,
+    ]);
+  });
+
+  it('sends the same headers on a retry', async () => {
+    await seedTemplate('payment_received', 'email');
+    let attempt = 0;
+    const sent = stubEmail(async () => {
+      attempt += 1;
+      if (attempt === 1) {
+        throw Object.assign(new Error('service hiccup'), { code: 'E_INTERNAL_SERVER_ERROR' });
+      }
+      return { messageId: 'msg_2' };
+    });
+
+    const result = await sendPayment({ email: { inReplyTo: ROOT, references: [ROOT] } });
+    await processDeliveries(result.notificationId);
+
+    const headers = { 'In-Reply-To': ROOT, References: ROOT };
+    expect(sent.map((email) => email.headers)).toEqual([headers, headers]);
+    expect(await findEmailDelivery(result.notificationId)).toMatchObject({
+      status: 'sent',
+      attempts: 2,
+    });
+  });
+
+  it('carries the threading of a scheduled email to when it fires', async () => {
+    await seedTemplate('payment_received', 'email');
+    const sent = stubEmail();
+
+    const { scheduledId } = await exports.ChaskiEntrypoint.schedule({
+      type: 'payment_received',
+      recipient: recipient(),
+      payload: { amount: 1500 },
+      channels: ['email'],
+      email: { references: [ROOT] },
+      scheduledAt: new Date(Date.now() + 3_600_000).toISOString(),
+    });
+    await ScheduleService.fire(scheduledId);
+    const fired = await getClient().notifications.findFirst({
+      where: { idempotencyKey: `sched_${scheduledId}` },
+    });
+    await processDeliveries(fired?.id ?? '');
+
+    expect(sent[0]?.headers).toEqual({ References: ROOT });
+  });
+
+  it('refuses what isn’t a Message-ID before recording anything', async () => {
+    await seedTemplate('payment_received', 'email');
+    const send = (email: Record<string, unknown>) =>
+      NotificationService.send({ type: 'payment_received', recipient: recipient(), email });
+    const tooMany = Array.from({ length: 100 }, (_, i) => `<reply-${i}.0123456789@host.test>`);
+
+    await expect(send({ inReplyTo: 'feedback-42@host.test' })).rejects.toMatchObject({
+      code: 'validation',
+      message:
+        'email.inReplyTo: a Message-ID is <id@domain>, angle brackets included, with no spaces',
+    });
+    await expect(
+      send({ references: [ROOT, `${ANSWERED}\r\nBcc: someone@evil.test`] }),
+    ).rejects.toMatchObject({
+      code: 'validation',
+      message: expect.stringContaining('email.references.1: a Message-ID is <id@domain>'),
+    });
+    await expect(send({ references: [] })).rejects.toMatchObject({ code: 'validation' });
+    await expect(send({ references: tooMany })).rejects.toMatchObject({
+      code: 'validation',
+      message: expect.stringContaining('email.references: references takes up to 2048 characters'),
+    });
+    expect(await getClient().notifications.findMany({ where: {} })).toEqual([]);
+  });
+
+  it('takes a domain literal on the right of a Message-ID', async () => {
+    await seedTemplate('payment_received', 'email');
+    const sent = stubEmail();
+
+    await sendPayment({ email: { inReplyTo: '<42.feedback@[192.0.2.1]>' } });
+
+    expect(sent[0]?.headers).toMatchObject({ 'In-Reply-To': '<42.feedback@[192.0.2.1]>' });
   });
 });

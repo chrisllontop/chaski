@@ -29,7 +29,9 @@ Some flows move but lean on something their provider does that Chaski doesn’t:
 
 - click tracking;
 - bounce and complaint handling, with a suppression list;
-- `List-Unsubscribe` headers and a hosted unsubscribe page.
+- `List-Unsubscribe` headers and a hosted unsubscribe page;
+- a `Message-ID` the app chooses: Email Service sets every email’s own, so a flow that threads
+  its emails by it names a root ID in `email.references` instead ([sending.md](sending.md)).
 
 Chaski records opens, through a pixel the app’s `userRoutes()` mount serves. Name what each flow
 loses, and let the user decide whether it moves, or how the app covers it (an unsubscribe link to

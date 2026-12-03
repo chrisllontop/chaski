@@ -29,7 +29,7 @@ the dashboard shows it as it moves.
 | `payload` | The values the template renders with. |
 | `channels` | Narrows the send to some of the template’s channels, such as `['email']`. |
 | `transactional` | Sends regardless of the contact’s preferences, for receipts and password resets. |
-| `email` | Per-send email options: `from` (a sender address in place of the one on the **Channels** page: on a domain onboarded to Email Service, which `CHASKI_EMAIL` allows; without a `fromName`, the page’s sender name goes with it), `fromName`, `replyTo` and up to 10 `attachments`. |
+| `email` | Per-send email options: `from` (a sender address in place of the one on the **Channels** page: on a domain onboarded to Email Service, which `CHASKI_EMAIL` allows; without a `fromName`, the page’s sender name goes with it), `fromName`, `replyTo`, `inReplyTo` and `references` to [thread](#threading) the email, and up to 10 `attachments`. |
 | `push` | Per-send push options: `silent: true` shows the alert without a sound, and `collapseId` replaces a push already shown with the same id. |
 | `locale` | The language of this send alone, ahead of the contact’s `recipient.locale`, which it doesn’t change; see [Languages](/docs/templates#languages). |
 | `data` | Up to 20 string values for your clients, such as your own event id. Every push and the feed item carry them as they came. |
@@ -147,6 +147,42 @@ can send them. To bound what those keep, add an
 objects under `att/` after a number of days. Make it outlast your farthest `schedule()` with
 attachments plus the time you allow for a replay. When a schedule fires, or a replay sends, after
 the rule took its files, the delivery fails as `attachment_missing`.
+
+## Thread emails together [#threading]
+
+Mail clients put emails in one conversation by the Message-IDs they name. `email.inReplyTo` names
+the email this one answers, and `email.references` the thread it belongs to, oldest first; each is
+a Message-ID written `<id@domain>`. Without `references`, the `inReplyTo` ID goes in both headers.
+Email Service gives every email a Message-ID of its own and refuses one from the sender, so a send
+names other emails’ IDs, never its own.
+
+To keep the emails your app sends about one thing in one conversation, give them the same subject
+and the same root ID in `references`: an ID you make up on your own domain, once per thread. A
+feedback form, say, confirms to the person and forwards the message to support. When support
+replies to the forwarded email, that reply names the root too, so it lands in the person’s
+conversation with the confirmation:
+
+```ts title="src/feedback.ts"
+const thread = `<feedback-${feedback.id}@yourdomain.com>`;
+
+await env.CHASKI.send({
+  type: 'feedback_received',
+  recipient: { id: user.id, email: user.email },
+  payload: { subject: feedback.subject },
+  email: { references: [thread] },
+});
+await env.CHASKI.send({
+  type: 'feedback_forwarded',
+  recipient: { id: 'support', email: 'support@yourdomain.com' },
+  payload: { subject: feedback.subject, message: feedback.message },
+  email: { replyTo: user.email, inReplyTo: thread, references: [thread] },
+});
+```
+
+Gmail threads emails with the same subject whose References name the same ID, Apple Mail and
+Thunderbird thread emails that share any ID, and Outlook groups a conversation by its subject.
+Retries and schedules send the headers the send named. A value that isn’t `<id@domain>`, or
+`references` over 2,048 characters, fails the send with `validation`.
 
 ## How a delivery moves
 
