@@ -72,8 +72,8 @@ its files and ids, proposals and the languages are in `.agents/workflow.md`.
 
 ## CI
 
-- **Verify** (`.github/workflows/pull-request.yml`) runs on every pull request: `pnpm check` and
-  `pnpm build` on Linux.
+- **Verify** (`.github/workflows/pull-request.yml`) runs `pnpm check` and `pnpm build` on Linux on
+  every pull request but those labeled `documentation`.
 - **Release Drafter** keeps two drafts from merged pull requests (labels `breaking`,
   `feature`/`enhancement` pick the version bump; patch is the default; `v0.0.1` is the baseline):
   the next release (`v0.1.0`) and its next pre-release (`v0.1.0-rc.N`).

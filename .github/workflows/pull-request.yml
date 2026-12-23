@@ -12,8 +12,30 @@ permissions:
   contents: read
 
 jobs:
+  # Decides whether the other jobs run: a pull request labeled `documentation` skips them. It reads
+  # the label from the API, since the `opened` event leaves before the label is added. After changing
+  # the label, re-run every job.
+  labels:
+    name: Labels
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      documentation: ${{ steps.read.outputs.documentation }}
+    steps:
+      - id: read
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          documentation="$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/labels" --jq 'any(.[]; .name == "documentation")')"
+          echo "documentation=$documentation" >> "$GITHUB_OUTPUT"
+
   verify:
     name: Verify
+    needs: labels
+    if: ${{ !cancelled() && needs.labels.outputs.documentation != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
